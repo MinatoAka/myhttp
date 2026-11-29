@@ -29,12 +29,14 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	wait := t.wait
 	attempts := 0
 
-	// PENTING: Jika method POST dan retryPOST tidak diaktifkan, 
+	// PENTING: Jika method POST, PUT, PATCH dan retryPOST tidak diaktifkan, 
 	// paksa maxAttempts = 0 agar hanya dijalankan 1 kali (tanpa loop).
 	maxAttempts := t.retries
-	if req.Method == http.MethodPost && !t.retryPOST {
-		maxAttempts = 0
-	}
+    if (req.Method == http.MethodPost ||
+        req.Method == http.MethodPut ||
+        req.Method == http.MethodPatch) && !t.retryPOST {
+        maxAttempts = 0
+    }
 
 	// Baca Body sekali di awal, simpan di memori (biar bisa di-replay tiap attempt)
 	var bodyBytes []byte
