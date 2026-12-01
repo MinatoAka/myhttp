@@ -3,21 +3,21 @@
 
 name: Go
 
-     on:
+on:
        push:
          branches: ["main"]
        pull_request:
          branches: ["main"]
        workflow_dispatch:
        
-     permissions:
+permissions:
        contents: read
        
-     concurrency:
+concurrency:
        group: ${{ github.workflow }}-${{ github.ref }}
        cancel-in-progress: true
        
-     jobs:
+jobs:
        test:
          name: Test
          runs-on: ubuntu-latest
