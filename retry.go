@@ -14,6 +14,7 @@ import (
 
 // maxRetryWait — batas atas jeda antar attempt.
 const maxRetryWait = 60 * time.Second
+const maxJitter = 500 * time.Millisecond
 
 // retryTransport — RoundTripper yang retry otomatis
 type retryTransport struct {
@@ -102,8 +103,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			delay = retryAfter
 		} else {
 			// Jitter: random 0-500ms (hindari thundering herd)
-			jitter := time.Duration(rand.Intn(2000)) * time.Millisecond
-			delay = wait + jitter
+			delay = wait + randomJitter()
 			wait *= 2 // Exponential backoff
 			if wait > maxRetryWait {
 				wait = maxRetryWait
@@ -121,6 +121,10 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return nil, fmt.Errorf("gagal setelah %d attempt: %w", attempts, lastErr)
+}
+
+func randomJitter() time.Duration {
+    return time.Duration(rand.Int63n(int64(maxJitter)))
 }
 
 // retryableStatus — status yang layak dicoba lagi.
