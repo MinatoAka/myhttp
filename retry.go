@@ -12,15 +12,40 @@ import (
 	"time"
 )
 
-// maxRetryWait — batas atas jeda antar attempt.
-const maxRetryWait = 60 * time.Second
-
+// maxRetryWait — batas atas backoff eksponensial lokal.
+// Retry-After dari server tidak dibatasi oleh nilai ini.
 // maxJitter — batas atas jitter acak yang ditambahkan ke backoff.
-const maxJitter = 500 * time.Millisecond
+const (
+    maxRetryWait = 60 * time.Second
+    maxJitter = 500 * time.Millisecond
+)
 
 // randomJitter mengembalikan jeda acak pada rentang [0, maxJitter).
 func randomJitter() time.Duration {
 	return time.Duration(rand.Int63n(int64(maxJitter)))
+}
+
+// nextDelay menghitung jeda sebelum attempt berikutnya beserta nilai backoff
+// berikutnya. Retry-After dari server dihormati apa adanya (tanpa cap);
+// backoff lokal tetap dibatasi maxRetryWait.
+func nextDelay(wait, retryAfter, jitter time.Duration) (delay, nextWait time.Duration) {
+	if retryAfter > 0 {
+		return retryAfter, wait
+	}
+
+	delay = wait + jitter
+	if delay > maxRetryWait {
+		delay = maxRetryWait
+	}
+
+	nextWait = maxRetryWait
+	if wait < maxRetryWait {
+		nextWait = wait * 2
+		if nextWait > maxRetryWait {
+			nextWait = maxRetryWait
+		}
+	}
+	return delay, nextWait
 }
 
 // retryTransport — RoundTripper yang retry otomatis
@@ -107,23 +132,10 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			break
 		}
 
-		// Tentukan jeda
-		var delay time.Duration
-		if retryAfter > 0 {
-			// Server kasih tahu kapan boleh balik → pakai itu, backoff tidak dinaikkan
-			delay = retryAfter
-		} else {
-			// Jitter: random 0-500ms (hindari thundering herd)
-			delay = wait + randomJitter()
-			wait *= 2 // Exponential backoff
-			if wait > maxRetryWait {
-				wait = maxRetryWait
-			}
-		}
-
-		if delay > maxRetryWait {
-			delay = maxRetryWait
-		}
+		// Tentukan jeda. Retry-After dari server dipakai apa adanya; waktu
+		// keseluruhan tetap dijaga oleh context/timeout milik client.
+		delay, nextWait := nextDelay(wait, retryAfter, randomJitter())
+		wait = nextWait
 
 		// Tidur yang bisa dibangunkan oleh context
 		if !sleepCtx(ctx, delay) {
