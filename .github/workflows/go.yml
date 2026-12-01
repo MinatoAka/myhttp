@@ -4,35 +4,35 @@
 name: Go
 
 on:
-       push:
-         branches: ["main"]
-       pull_request:
-         branches: ["main"]
-       workflow_dispatch:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
        
 permissions:
-       contents: read
+  contents: read
        
 concurrency:
-       group: ${{ github.workflow }}-${{ github.ref }}
-       cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
        
 jobs:
-       test:
-         name: Test
-         runs-on: ubuntu-latest
-         timeout-minutes: 10
-         steps:
-           - name: Check out repository
-             uses: actions/checkout@v4
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+       - name: Check out repository
+         uses: actions/checkout@v4
 
-           - name: Set up Go
-             uses: actions/setup-go@v5
-             with:
-               go-version-file: go.mod
+       - name: Set up Go
+         uses: actions/setup-go@v5
+         with:
+           go-version-file: go.mod
 
-           - name: Check formatting
-             run: |
+       - name: Check formatting
+         run: |
                unformatted="$(gofmt -l .)"
                if [ -n "$unformatted" ]; then
                  echo "File berikut belum diformat (jalankan: gofmt -w .):"
@@ -41,8 +41,8 @@ jobs:
                  exit 1
                fi
 
-           - name: Run vet
-             run: go vet ./...
+       - name: Run vet
+         run: go vet ./...
 
-           - name: Run tests (with race detector)
-             run: go test -race -count=1 ./...
+       - name: Run tests (with race detector)
+         run: go test -race -count=1 ./...
