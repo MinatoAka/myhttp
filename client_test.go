@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -62,6 +63,35 @@ func TestUserAgent(t *testing.T) {
 	}
 }
 
+// TestUserAgentNilHeader — request tanpa Header tidak boleh panic
+func TestUserAgentNilHeader(t *testing.T) {
+	gotUA := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA <- r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	u, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("parse URL: %v", err)
+	}
+
+	client := New(WithUserAgent("nil-header/1.0"))
+	// Request dirakit manual: Header nil adalah kondisi legal di net/http.
+	req := &http.Request{Method: http.MethodGet, URL: u, Header: nil}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("request gagal: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if ua := <-gotUA; ua != "nil-header/1.0" {
+		t.Errorf("UA = %q, mau %q", ua, "nil-header/1.0")
+	}
+}
+
 // TestRateLimit — memastikan tidak lebih cepat dari limit
 func TestRateLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +112,7 @@ func TestRateLimit(t *testing.T) {
 	}
 }
 
-// TestRetryPostBody — Memastikan body POST tidak hilang saat retry 
+// TestRetryPostBody — Memastikan body POST tidak hilang saat retry
 // PENTING: HARUS aktifkan WithRetryPOST(true) agar test ini jalan
 func TestRetryPostBody(t *testing.T) {
 	var attempts int32

@@ -6,11 +6,12 @@ import "time"
 type options struct {
 	retries       int
 	retryBaseWait time.Duration
-	rateLimit     int           // request per detik (0 = unlimited)
+	rateLimit     int // request per detik (0 = unlimited)
 	timeout       time.Duration
 	userAgent     string
-	dnsURL        string        // URL untuk custom DNS resolution
-	retryPOST     bool          // Izinkan retry untuk method POST (default: false)
+	dnsURL        string // URL untuk custom DNS resolution
+	dnsFallback   bool   // Izinkan fallback ke resolver sistem kalau DoH gagal
+	retryPOST     bool   // Izinkan retry untuk method POST (default: false)
 }
 
 // Option — tipe fungsi yang memodifikasi options
@@ -45,7 +46,8 @@ func WithUserAgent(ua string) Option {
 	}
 }
 
-// WithDNS — Aktifkan custom DNS resolution.
+// WithDNS — Aktifkan custom DNS resolution via DNS over HTTPS (DoH).
+// String kosong memakai Quad9.
 func WithDNS(dnsURL string) Option {
 	return func(o *options) {
 		if dnsURL == "" {
@@ -53,6 +55,14 @@ func WithDNS(dnsURL string) Option {
 		} else {
 			o.dnsURL = dnsURL
 		}
+	}
+}
+
+// WithDNSFallback — Izinkan fallback ke resolver sistem bila DoH gagal.
+// Default: false, supaya kegagalan DoH tidak diam-diam turun ke DNS plaintext.
+func WithDNSFallback(enable bool) Option {
+	return func(o *options) {
+		o.dnsFallback = enable
 	}
 }
 

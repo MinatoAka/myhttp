@@ -30,7 +30,7 @@ func New(opts ...Option) *Client {
 	// Tentukan base transport: Pakai custom DNS jika diaktifkan, jika tidak pakai Default
 	var baseTransport http.RoundTripper
 	if cfg.dnsURL != "" {
-		baseTransport = newDNSTransport(cfg.dnsURL)
+		baseTransport = newDNSTransport(cfg.dnsURL, cfg.dnsFallback)
 	} else {
 		baseTransport = http.DefaultTransport
 	}
@@ -72,8 +72,8 @@ type uaTransport struct {
 func (t *uaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
 	if r.Header == nil {
-        r.Header = make(http.Header)
-    }
+		r.Header = make(http.Header)
+	}
 	if r.Header.Get("User-Agent") == "" {
 		r.Header.Set("User-Agent", t.userAgent)
 	}

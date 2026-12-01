@@ -13,10 +13,15 @@ import (
 )
 
 // maxRetryWait — batas atas jeda antar attempt.
-const (
-	maxRetryWait = 60 * time.Second
-	maxJitter    = 500 * time.Millisecond
-)
+const maxRetryWait = 60 * time.Second
+
+// maxJitter — batas atas jitter acak yang ditambahkan ke backoff.
+const maxJitter = 500 * time.Millisecond
+
+// randomJitter mengembalikan jeda acak pada rentang [0, maxJitter).
+func randomJitter() time.Duration {
+	return time.Duration(rand.Int63n(int64(maxJitter)))
+}
 
 // retryTransport — RoundTripper yang retry otomatis
 type retryTransport struct {
@@ -32,18 +37,18 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	wait := t.wait
 	attempts := 0
 
-	// PENTING: Jika method POST, PUT, PATCH dan retryPOST tidak diaktifkan, 
+	// PENTING: Jika method POST, PUT, PATCH dan retryPOST tidak diaktifkan,
 	// paksa maxAttempts = 0 agar hanya dijalankan 1 kali (tanpa loop).
 	maxAttempts := t.retries
-    if (req.Method == http.MethodPost ||
-        req.Method == http.MethodPut ||
-        req.Method == http.MethodPatch) && !t.retryPOST {
-        maxAttempts = 0
-    }
+	if (req.Method == http.MethodPost ||
+		req.Method == http.MethodPut ||
+		req.Method == http.MethodPatch) && !t.retryPOST {
+		maxAttempts = 0
+	}
 
 	// Baca Body sekali di awal, simpan di memori (biar bisa di-replay tiap attempt).
-    // Hanya perlu di-buffer kalau memang ada potensi retry; kalau tidak, biarkan
-    // body asli dipakai apa adanya supaya upload besar tidak masuk RAM.
+	// Hanya perlu di-buffer kalau memang ada potensi retry; kalau tidak, biarkan
+	// body asli dipakai apa adanya supaya upload besar tidak masuk RAM.
 	var bodyBytes []byte
 	if req.Body != nil && maxAttempts > 0 {
 		var err error
@@ -127,10 +132,6 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return nil, fmt.Errorf("gagal setelah %d attempt: %w", attempts, lastErr)
-}
-
-func randomJitter() time.Duration {
-    return time.Duration(rand.Int63n(int64(maxJitter)))
 }
 
 // retryableStatus — status yang layak dicoba lagi.

@@ -1,12 +1,62 @@
 package myhttp
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// roundTripFunc — helper agar RoundTripper bisa dibuat dari func.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// countingReadCloser — body yang mencatat kalau ada yang membacanya.
+type countingReadCloser struct{ reads int }
+
+func (c *countingReadCloser) Read(p []byte) (int, error) {
+	c.reads++
+	return 0, io.EOF
+}
+
+func (c *countingReadCloser) Close() error { return nil }
+
+// TestNonRetryableBodyNotBuffered — POST tanpa retry tidak boleh membaca body
+// (supaya upload besar tidak masuk RAM dan body streaming tetap streaming).
+func TestNonRetryableBodyNotBuffered(t *testing.T) {
+	rt := &retryTransport{
+		base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader("ok")),
+			}, nil
+		}),
+		retries:   3,
+		retryPOST: false,
+	}
+
+	body := &countingReadCloser{}
+	req, err := http.NewRequest(http.MethodPost, "http://example.com", nil)
+	if err != nil {
+		t.Fatalf("bikin request: %v", err)
+	}
+	req.Body = body
+
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip gagal: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if body.reads != 0 {
+		t.Errorf("body dibaca %d kali padahal retry POST nonaktif", body.reads)
+	}
+}
 
 // TestRetryOn429 — 429 harus di-retry, bukan dianggap gagal final
 func TestRetryOn429(t *testing.T) {
@@ -98,6 +148,16 @@ func TestNoRetryOn4xx(t *testing.T) {
 				t.Errorf("attempts = %d, mau 1 (4xx tidak boleh di-retry)", attempts)
 			}
 		})
+	}
+}
+
+// TestRandomJitterBounds — jitter harus selalu di rentang [0, 500ms)
+func TestRandomJitterBounds(t *testing.T) {
+	for i := 0; i < 1000; i++ {
+		d := randomJitter()
+		if d < 0 || d >= maxJitter {
+			t.Fatalf("randomJitter() = %v, mau 0 <= d < %v", d, maxJitter)
+		}
 	}
 }
 

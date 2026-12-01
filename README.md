@@ -51,6 +51,17 @@ client := myhttp.New(
 ```
 *Note: Passing an empty string `""` to `WithDNS` will automatically default to Quad9 (`https://dns.quad9.net/dns-query`).*
 
+DoH behavior:
+
+- Resolves both **A (IPv4)** and **AAAA (IPv6)** records and follows CNAME chains (max 8 hops).
+- Results are cached per host until the smallest record TTL expires (max 1024 hosts).
+- DNS responses are validated (response flag, query ID, question match, truncation) before use.
+- The endpoint must use **HTTPS**. Plain `http://` is only allowed for loopback addresses (local testing).
+- **No silent fallback:** if DoH fails, the request fails instead of leaking to plaintext DNS. Enable
+  `myhttp.WithDNSFallback(true)` to allow falling back to the system resolver.
+- HTTP proxies from the environment (`HTTP_PROXY` / `HTTPS_PROXY`) are respected. If the proxy host itself
+  cannot be resolved by your DoH provider, enable `WithDNSFallback(true)`.
+
 
 ## Options
 
@@ -62,6 +73,7 @@ client := myhttp.New(
 | `WithTimeout(d time.Duration)` | Timeout for the whole call, including retries | `15s` |
 | `WithUserAgent(ua string)` | Default `User-Agent` header | `myhttp/1.0` |
 | `WithDNS(dnsURL string)` | Enable DNS over HTTPS (DoH) for secure resolution. Empty string defaults to Quad9 | `""` (disabled) |
+| `WithDNSFallback(enable bool)` | Fall back to the system resolver when DoH fails or is misconfigured | `false` |
 
 `myhttp.New()` with no options is valid — all defaults apply.
 
