@@ -91,7 +91,7 @@ DoH behavior:
 ## Behavior notes
 
 ### Retries
-}
+
 - Triggered by network errors, HTTP `5xx`, and HTTP `429` (rate limited).
 - Other `4xx` (400/401/403/404) are returned immediately — check `resp.StatusCode` yourself.
 - If the server sends `Retry-After`, that value is used instead of backoff. Both formats are supported: delta-seconds (`5`) and HTTP-date.
