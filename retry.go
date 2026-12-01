@@ -14,11 +14,10 @@ import (
 
 // maxRetryWait — batas atas backoff eksponensial lokal.
 // Retry-After dari server tidak dibatasi oleh nilai ini.
+const maxRetryWait = 60 * time.Second
+
 // maxJitter — batas atas jitter acak yang ditambahkan ke backoff.
-const (
-    maxRetryWait = 60 * time.Second
-    maxJitter = 500 * time.Millisecond
-)
+const maxJitter = 500 * time.Millisecond
 
 // randomJitter mengembalikan jeda acak pada rentang [0, maxJitter).
 func randomJitter() time.Duration {
