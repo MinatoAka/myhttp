@@ -13,8 +13,10 @@ import (
 )
 
 // maxRetryWait — batas atas jeda antar attempt.
-const maxRetryWait = 60 * time.Second
-const maxJitter = 500 * time.Millisecond
+const (
+	maxRetryWait = 60 * time.Second
+	maxJitter    = 500 * time.Millisecond
+)
 
 // retryTransport — RoundTripper yang retry otomatis
 type retryTransport struct {
@@ -39,9 +41,11 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
         maxAttempts = 0
     }
 
-	// Baca Body sekali di awal, simpan di memori (biar bisa di-replay tiap attempt)
+	// Baca Body sekali di awal, simpan di memori (biar bisa di-replay tiap attempt).
+    // Hanya perlu di-buffer kalau memang ada potensi retry; kalau tidak, biarkan
+    // body asli dipakai apa adanya supaya upload besar tidak masuk RAM.
 	var bodyBytes []byte
-	if req.Body != nil {
+	if req.Body != nil && maxAttempts > 0 {
 		var err error
 		bodyBytes, err = io.ReadAll(req.Body)
 		if err != nil {
@@ -80,6 +84,8 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		var retryAfter time.Duration
 		if err == nil {
 			retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+			// Drain sedikit lalu tutup agar koneksi bisa di-reuse.
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 			resp.Body.Close()
 			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
 		} else {
