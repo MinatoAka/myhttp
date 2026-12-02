@@ -1,6 +1,7 @@
 package myhttp
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -158,6 +159,85 @@ func TestRandomJitterBounds(t *testing.T) {
 		if d < 0 || d >= maxJitter {
 			t.Fatalf("randomJitter() = %v, mau 0 <= d < %v", d, maxJitter)
 		}
+	}
+}
+
+// TestRetryErrorType — kegagalan setelah retry harus jadi *RetryError.
+func TestRetryErrorType(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	client := New(WithRetry(1, 10*time.Millisecond), WithTimeout(5*time.Second))
+	_, err := client.Get(server.URL)
+	if err == nil {
+		t.Fatal("harusnya error")
+	}
+
+	var retryErr *RetryError
+	if !errors.As(err, &retryErr) {
+		t.Fatalf("error = %T (%v), mau *RetryError", err, err)
+	}
+	if retryErr.Attempts != 2 {
+		t.Errorf("Attempts = %d, mau 2", retryErr.Attempts)
+	}
+	if retryErr.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("StatusCode = %d, mau 503", retryErr.StatusCode)
+	}
+	if !strings.Contains(err.Error(), "HTTP 503") {
+		t.Errorf("Error() = %q, mau menyebut HTTP 503", err.Error())
+	}
+}
+
+// TestRetryErrorNetwork — kegagalan network: StatusCode 0, Attempts tetap terisi.
+func TestRetryErrorNetwork(t *testing.T) {
+	// WithRetry(0, ...) mematikan layer retry sepenuhnya, jadi pakai 1 retry.
+	client := New(WithRetry(1, 10*time.Millisecond), WithTimeout(2*time.Second))
+	_, err := client.Get("http://127.0.0.1:1")
+	if err == nil {
+		t.Fatal("harusnya error")
+	}
+
+	var retryErr *RetryError
+	if !errors.As(err, &retryErr) {
+		t.Fatalf("error = %T (%v), mau *RetryError", err, err)
+	}
+	if retryErr.StatusCode != 0 {
+		t.Errorf("StatusCode = %d, mau 0", retryErr.StatusCode)
+	}
+	if retryErr.Attempts != 2 {
+		t.Errorf("Attempts = %d, mau 2 (1 percobaan + 1 retry)", retryErr.Attempts)
+	}
+}
+
+// TestNextDelay — Retry-After dihormati tanpa cap, backoff lokal tetap di-cap.
+func TestNextDelay(t *testing.T) {
+	tests := []struct {
+		name       string
+		wait       time.Duration
+		retryAfter time.Duration
+		jitter     time.Duration
+		wantDelay  time.Duration
+		wantWait   time.Duration
+	}{
+		{"retry-after tanpa cap", time.Second, 5 * time.Minute, 300 * time.Millisecond, 5 * time.Minute, time.Second},
+		{"backoff normal", time.Second, 0, 200 * time.Millisecond, 1200 * time.Millisecond, 2 * time.Second},
+		{"backoff di-cap", 45 * time.Second, 0, 0, 45 * time.Second, maxRetryWait},
+		{"delay di-cap", maxRetryWait, 0, 500 * time.Millisecond, maxRetryWait, maxRetryWait},
+		{"wait besar tidak overflow", 24 * time.Hour, 0, 0, maxRetryWait, maxRetryWait},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			delay, nextWait := nextDelay(tc.wait, tc.retryAfter, tc.jitter)
+			if delay != tc.wantDelay {
+				t.Errorf("delay = %v, mau %v", delay, tc.wantDelay)
+			}
+			if nextWait != tc.wantWait {
+				t.Errorf("nextWait = %v, mau %v", nextWait, tc.wantWait)
+			}
+		})
 	}
 }
 

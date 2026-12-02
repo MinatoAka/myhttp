@@ -91,13 +91,15 @@ DoH behavior:
 ## Behavior notes
 
 ### Retries
-
+}
 - Triggered by network errors, HTTP `5xx`, and HTTP `429` (rate limited).
 - Other `4xx` (400/401/403/404) are returned immediately — check `resp.StatusCode` yourself.
 - If the server sends `Retry-After`, that value is used instead of backoff. Both formats are supported: delta-seconds (`5`) and HTTP-date.
+  The value is honored as-is (not capped by the 60s backoff limit); the client timeout/cancel still bounds the wait.
 - Otherwise backoff doubles from `baseWait` (`1s → 2s → 4s`) plus 0–500ms jitter, capped at 60s.
 - Sleep between attempts is context-aware: cancelling the request stops retries immediately.
-- When retries are exhausted, `Get`/`Do` return a **nil response** and an error wrapping the last failure.
+- When retries are exhausted, `Get`/`Do` return a **nil response** and a `*myhttp.RetryError`. Use
+  `errors.As` to read `Attempts`, `StatusCode` (`0` for network errors), and `Err` (the last failure).
 - Request bodies are buffered once and replayed on each attempt, so POST/PUT retries are safe.
 - **POST requests are NOT retried by default** to prevent duplicate actions (e.g., double orders in trading). Use `WithRetryPOST(true)` to enable retries for POST if your API supports idempotency.
 - `WithRetry(0, ...)` disables the retry layer entirely.
