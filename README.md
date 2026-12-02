@@ -71,6 +71,7 @@ DoH behavior:
 | `WithRetryPOST(enable bool)` | Allow retrying POST requests. `false` prevents duplicate actions (e.g., trading orders) | `false` |
 | `WithRateLimit(reqPerSec int)` | Max requests per second per client. `0` disables | `0` (disabled) |
 | `WithTimeout(d time.Duration)` | Timeout for the whole call, including retries | `15s` |
+| `WithAttemptTimeout(d time.Duration)` | Max wait for response headers per attempt; `0` disables. Prevents one hung attempt from consuming the whole timeout | `0` |
 | `WithUserAgent(ua string)` | Default `User-Agent` header | `myhttp/1.0` |
 | `WithDNS(dnsURL string)` | Enable DNS over HTTPS (DoH) for secure resolution. Empty string defaults to Quad9 | `""` (disabled) |
 | `WithDNSFallback(enable bool)` | Fall back to the system resolver when DoH fails or is misconfigured | `false` |
@@ -83,9 +84,11 @@ DoH behavior:
 |---|---|
 | `New` | `New(opts ...Option) *Client` |
 | `Get` | `Get(url string) (*http.Response, error)` |
+| `GetContext` | `GetContext(ctx context.Context, url string) (*http.Response, error)` |
 | `Do` | `Do(req *http.Request) (*http.Response, error)` |
+| `CloseIdleConnections` | `CloseIdleConnections()` |
 
-`Get` is a shortcut. For POST, PUT, DELETE, or any request with custom headers, build an `*http.Request` and send it with `Do`.
+`Get` is a shortcut for `GetContext(context.Background(), url)`. For POST, PUT, DELETE, or any request with custom headers, build an `*http.Request` and send it with `Do`. Call `CloseIdleConnections()` when a client is no longer used.
 
 
 ## Behavior notes
@@ -111,6 +114,7 @@ DoH behavior:
 
 ### Timeout
 - `WithTimeout` covers the **entire call**, including all retries and backoff sleeps — not each individual attempt.
+- `WithAttemptTimeout` bounds each attempt's wait for response headers, so a single hung attempt can't consume the whole `WithTimeout` budget.
 - Example: `WithRetry(3, time.Second)` can sleep ~7s in backoff alone, so keep the timeout comfortably above that.
 
 ### Response body

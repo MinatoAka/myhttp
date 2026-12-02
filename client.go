@@ -1,6 +1,7 @@
 package myhttp
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -28,12 +29,7 @@ func New(opts ...Option) *Client {
 	}
 
 	// Tentukan base transport: Pakai custom DNS jika diaktifkan, jika tidak pakai Default
-	var baseTransport http.RoundTripper
-	if cfg.dnsURL != "" {
-		baseTransport = newDNSTransport(cfg.dnsURL, cfg.dnsFallback)
-	} else {
-		baseTransport = http.DefaultTransport
-	}
+	baseTransport := newBaseTransport(cfg)
 
 	// Build RoundTripper chain:
 	// base (DNS or Default) → retry → ratelimit → ua
@@ -63,6 +59,29 @@ func New(opts ...Option) *Client {
 	}
 }
 
+// newBaseTransport — bikin base RoundTripper sesuai config.
+func newBaseTransport(cfg options) http.RoundTripper {
+	if cfg.dnsURL != "" {
+		tr := newDNSTransport(cfg.dnsURL, cfg.dnsFallback)
+		if cfg.attemptTimeout > 0 {
+			tr.ResponseHeaderTimeout = cfg.attemptTimeout
+		}
+		return tr
+	}
+
+	if cfg.attemptTimeout <= 0 {
+		return http.DefaultTransport
+	}
+
+	// Jangan ubah http.DefaultTransport global: clone dulu.
+	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+		clone := tr.Clone()
+		clone.ResponseHeaderTimeout = cfg.attemptTimeout
+		return clone
+	}
+	return http.DefaultTransport
+}
+
 // uaTransport — inject User-Agent
 type uaTransport struct {
 	base      http.RoundTripper
@@ -80,9 +99,30 @@ func (t *uaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(r)
 }
 
-// Get — shortcut untuk GET request
+func (t *uaTransport) CloseIdleConnections() {
+	closeIdleConnections(t.base)
+}
+
+// closeIdler — RoundTripper yang mendukung penutupan koneksi idle.
+type closeIdler interface {
+	CloseIdleConnections()
+}
+
+// closeIdleConnections meneruskan CloseIdleConnections ke transport di bawahnya.
+func closeIdleConnections(rt http.RoundTripper) {
+	if c, ok := rt.(closeIdler); ok {
+		c.CloseIdleConnections()
+	}
+}
+
+// Get — shortcut untuk GET request tanpa context.
 func (c *Client) Get(url string) (*http.Response, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	return c.GetContext(context.Background(), url)
+}
+
+// GetContext — shortcut GET yang bisa dibatalkan lewat context.
+func (c *Client) GetContext(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("bikin request: %w", err)
 	}
@@ -92,4 +132,9 @@ func (c *Client) Get(url string) (*http.Response, error) {
 // Do — raw request
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	return c.http.Do(req)
+}
+
+// CloseIdleConnections — tutup semua koneksi idle milik client.
+func (c *Client) CloseIdleConnections() {
+	c.http.CloseIdleConnections()
 }
