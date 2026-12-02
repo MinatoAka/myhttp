@@ -148,6 +148,10 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, &RetryError{Attempts: attempts, StatusCode: lastStatus, Err: lastErr}
 }
 
+func (t *retryTransport) CloseIdleConnections() {
+	closeIdleConnections(t.base)
+}
+
 // RetryError — error yang dikembalikan ketika semua attempt gagal.
 // Gunakan errors.As untuk mengambil detailnya.
 type RetryError struct {

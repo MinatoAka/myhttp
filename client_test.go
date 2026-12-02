@@ -2,11 +2,13 @@ package myhttp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -47,19 +49,22 @@ func TestRetryOn5xx(t *testing.T) {
 
 // TestUserAgent — memastikan UA ter-inject
 func TestUserAgent(t *testing.T) {
-	var gotUA string
+	gotUA := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotUA = r.Header.Get("User-Agent")
+		gotUA <- r.Header.Get("User-Agent")
 		w.WriteHeader(200)
 	}))
 	defer server.Close()
 
 	client := New(WithUserAgent("shinobi-bot/1.0"))
-	resp, _ := client.Get(server.URL)
+	resp, err := client.Get(server.URL)
+	if err != nil {
+		t.Fatalf("request gagal: %v", err)
+	}
 	defer resp.Body.Close()
 
-	if gotUA != "shinobi-bot/1.0" {
-		t.Errorf("UA = %q, mau %q", gotUA, "shinobi-bot/1.0")
+	if ua := <-gotUA; ua != "shinobi-bot/1.0" {
+		t.Errorf("UA = %q, mau %q", ua, "shinobi-bot/1.0")
 	}
 }
 
@@ -102,7 +107,10 @@ func TestRateLimit(t *testing.T) {
 	client := New(WithRateLimit(5)) // 5 req/detik = 200ms/req
 	start := time.Now()
 	for i := 0; i < 3; i++ {
-		resp, _ := client.Get(server.URL)
+		resp, err := client.Get(server.URL)
+		if err != nil {
+			t.Fatalf("request #%d gagal: %v", i+1, err)
+		}
 		resp.Body.Close()
 	}
 	elapsed := time.Since(start)
@@ -112,14 +120,92 @@ func TestRateLimit(t *testing.T) {
 	}
 }
 
+// TestAttemptTimeout — satu attempt yang hang harus dipotong, lalu retry.
+func TestAttemptTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done() // tunggu client membatalkan request
+	}))
+	defer server.Close()
+
+	client := New(
+		WithRetry(1, 10*time.Millisecond),
+		WithAttemptTimeout(50*time.Millisecond),
+		WithTimeout(5*time.Second),
+	)
+
+	start := time.Now()
+	_, err := client.Get(server.URL)
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("harusnya error karena semua attempt timeout")
+	}
+
+	var retryErr *RetryError
+	if !errors.As(err, &retryErr) {
+		t.Fatalf("error = %T (%v), mau *RetryError", err, err)
+	}
+	if retryErr.Attempts != 2 {
+		t.Errorf("Attempts = %d, mau 2", retryErr.Attempts)
+	}
+	if elapsed > 3*time.Second {
+		t.Errorf("terlalu lama: %v (timeout per attempt tidak bekerja)", elapsed)
+	}
+}
+
+// TestGetContextCanceled — GetContext harus menghormati context yang dibatalkan.
+func TestGetContextCanceled(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := New(WithRetry(0, 0), WithTimeout(5*time.Second))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := client.GetContext(ctx, server.URL); err == nil {
+		t.Fatal("harusnya error karena context dibatalkan")
+	}
+}
+
+// closeIdleSpy — transport palsu untuk memastikan CloseIdleConnections diteruskan.
+type closeIdleSpy struct{ closed bool }
+
+func (s *closeIdleSpy) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("tidak dipakai")
+}
+
+func (s *closeIdleSpy) CloseIdleConnections() { s.closed = true }
+
+// TestCloseIdleConnectionsChain — CloseIdleConnections harus sampai ke transport dasar.
+func TestCloseIdleConnectionsChain(t *testing.T) {
+	spy := &closeIdleSpy{}
+	transport := &uaTransport{
+		base:      newRateLimitTransport(&retryTransport{base: spy}, 1),
+		userAgent: "test/1.0",
+	}
+
+	transport.CloseIdleConnections()
+	if !spy.closed {
+		t.Error("CloseIdleConnections tidak diteruskan sampai transport dasar")
+	}
+
+	// Client nyata tidak boleh panic.
+	New().CloseIdleConnections()
+}
+
 // TestRetryPostBody — Memastikan body POST tidak hilang saat retry
 // PENTING: HARUS aktifkan WithRetryPOST(true) agar test ini jalan
 func TestRetryPostBody(t *testing.T) {
 	var attempts int32
+	var mu sync.Mutex
 	var receivedBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
 		receivedBody = string(body)
+		mu.Unlock()
 		n := atomic.AddInt32(&attempts, 1)
 		if n < 3 {
 			w.WriteHeader(http.StatusInternalServerError) // Paksa retry
@@ -146,8 +232,11 @@ func TestRetryPostBody(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Errorf("Status = %d, mau 200", resp.StatusCode)
 	}
-	if receivedBody != `{"pair":"ethidr"}` {
-		t.Errorf("Body hilang saat retry! Diterima: %q", receivedBody)
+	mu.Lock()
+	gotBody := receivedBody
+	mu.Unlock()
+	if gotBody != `{"pair":"ethidr"}` {
+		t.Errorf("Body hilang saat retry! Diterima: %q", gotBody)
 	}
 }
 

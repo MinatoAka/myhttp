@@ -42,3 +42,7 @@ func (t *rateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error
 
 	return t.base.RoundTrip(req)
 }
+
+func (t *rateLimitTransport) CloseIdleConnections() {
+	closeIdleConnections(t.base)
+}

@@ -4,14 +4,15 @@ import "time"
 
 // options — struct internal untuk menyimpan config
 type options struct {
-	retries       int
-	retryBaseWait time.Duration
-	rateLimit     int // request per detik (0 = unlimited)
-	timeout       time.Duration
-	userAgent     string
-	dnsURL        string // URL untuk custom DNS resolution
-	dnsFallback   bool   // Izinkan fallback ke resolver sistem kalau DoH gagal
-	retryPOST     bool   // Izinkan retry untuk method POST (default: false)
+	retries        int
+	retryBaseWait  time.Duration
+	rateLimit      int // request per detik (0 = unlimited)
+	timeout        time.Duration
+	attemptTimeout time.Duration // batas tunggu response header per attempt
+	userAgent      string
+	dnsURL         string // URL untuk custom DNS resolution
+	dnsFallback    bool   // Izinkan fallback ke resolver sistem kalau DoH gagal
+	retryPOST      bool   // Izinkan retry untuk method POST (default: false)
 }
 
 // Option — tipe fungsi yang memodifikasi options
@@ -32,10 +33,19 @@ func WithRateLimit(reqPerSec int) Option {
 	}
 }
 
-// WithTimeout — timeout per request
+// WithTimeout — timeout untuk seluruh pemanggilan (termasuk semua retry).
 func WithTimeout(d time.Duration) Option {
 	return func(o *options) {
 		o.timeout = d
+	}
+}
+
+// WithAttemptTimeout — batas waktu menunggu response header untuk tiap attempt.
+// Berguna supaya satu attempt yang hang tidak menghabiskan seluruh budget retry.
+// Timeout keseluruhan tetap diatur oleh WithTimeout. Nilai 0 berarti tanpa batas.
+func WithAttemptTimeout(d time.Duration) Option {
+	return func(o *options) {
+		o.attemptTimeout = d
 	}
 }
 
