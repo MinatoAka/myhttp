@@ -58,6 +58,7 @@ type retryTransport struct {
 func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	var lastErr error
+	var lastStatus int
 	wait := t.wait
 	attempts := 0
 
@@ -116,8 +117,10 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			// Drain sedikit lalu tutup agar koneksi bisa di-reuse.
 			io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 			resp.Body.Close()
+			lastStatus = resp.StatusCode
 			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
 		} else {
+			lastStatus = 0
 			lastErr = err
 		}
 
@@ -142,8 +145,27 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 
-	return nil, fmt.Errorf("gagal setelah %d attempt: %w", attempts, lastErr)
+	return nil, &RetryError{Attempts: attempts, StatusCode: lastStatus, Err: lastErr}
 }
+
+// RetryError — error yang dikembalikan ketika semua attempt gagal.
+// Gunakan errors.As untuk mengambil detailnya.
+type RetryError struct {
+	Attempts   int   // jumlah attempt yang sudah dilakukan
+	StatusCode int   // status HTTP terakhir, atau 0 kalau kegagalannya bukan HTTP
+	Err        error // error terakhir (network error, context, atau HTTP status)
+}
+
+func (e *RetryError) Error() string {
+	if e.StatusCode != 0 {
+		return fmt.Sprintf("gagal setelah %d attempt: HTTP %d", e.Attempts, e.StatusCode)
+	}
+	return fmt.Sprintf("gagal setelah %d attempt: %v", e.Attempts, e.Err)
+}
+
+// Unwrap memungkinkan errors.Is/errors.As menembus ke error aslinya
+// (misalnya context.Canceled atau *net.OpError).
+func (e *RetryError) Unwrap() error { return e.Err }
 
 // retryableStatus — status yang layak dicoba lagi.
 func retryableStatus(code int) bool {
