@@ -14,6 +14,13 @@ A lightweight Go Secure HTTP client with configurable retries, rate limiting, ti
 go get github.com/MinatoAka/myhttp
 ```
 
+Modul tambahan (nested module, dependency satu arah):
+
+```bash
+go get github.com/MinatoAka/myhttp/browser   # HTTP browser + WebSocket client
+go get github.com/MinatoAka/myhttp/ai        # fetch URL sebagai teks untuk konteks LLM
+```
+
 
 ## Quick start
 
@@ -75,6 +82,8 @@ DoH behavior:
 | `WithUserAgent(ua string)` | Default `User-Agent` header | `myhttp/1.0` |
 | `WithDNS(dnsURL string)` | Enable DNS over HTTPS (DoH) for secure resolution. Empty string defaults to Quad9 | `""` (disabled) |
 | `WithDNSFallback(enable bool)` | Fall back to the system resolver when DoH fails or is misconfigured | `false` |
+| `WithCookieJar(jar http.CookieJar)` | Simpan dan kirim cookie lewat jar (mis. `net/http/cookiejar`) | `nil` |
+| `WithCheckRedirect(fn func(*http.Request, []*http.Request) error)` | Atur kebijakan redirect; return error untuk berhenti | `nil` (bawaan net/http) |
 
 `myhttp.New()` with no options is valid — all defaults apply.
 
@@ -86,9 +95,17 @@ DoH behavior:
 | `Get` | `Get(url string) (*http.Response, error)` |
 | `GetContext` | `GetContext(ctx context.Context, url string) (*http.Response, error)` |
 | `Do` | `Do(req *http.Request) (*http.Response, error)` |
+| `HTTPClient` | `HTTPClient() *http.Client` |
 | `CloseIdleConnections` | `CloseIdleConnections()` |
 
 `Get` is a shortcut for `GetContext(context.Background(), url)`. For POST, PUT, DELETE, or any request with custom headers, build an `*http.Request` and send it with `Do`. Call `CloseIdleConnections()` when a client is no longer used.
+
+`HTTPClient()` returns a copy of the internal `*http.Client`. `Transport`, `Jar`, and `CheckRedirect` are carried over, and the `Transport` (connection pool) is shared. Changing the copy does not affect the original client. This is mainly for `browser`'s WebSocket handshake, so it uses the same DoH/proxy/TLS setup.
+
+```go
+jar, _ := cookiejar.New(nil)
+client := myhttp.New(myhttp.WithCookieJar(jar))
+```
 
 
 ## Behavior notes
@@ -115,6 +132,11 @@ DoH behavior:
 - `WithTimeout` covers the **entire call**, including all retries and backoff sleeps — not each individual attempt.
 - `WithAttemptTimeout` bounds each attempt's wait for response headers, so a single hung attempt can't consume the whole `WithTimeout` budget.
 - Example: `WithRetry(3, time.Second)` can sleep ~7s in backoff alone, so keep the timeout comfortably above that.
+
+### Cookies and redirects
+- Without `WithCookieJar`, cookies are not stored — same behavior as before v1.2.0.
+- `WithCheckRedirect` is called before each redirect. Returning an error stops following it; returning `http.ErrUseLastResponse` returns the redirect response as-is.
+- Both options only affect the `*http.Client`; the retry, rate-limit, and User-Agent layers are unchanged.
 
 ### Response body
 - The caller closes `resp.Body` on success.

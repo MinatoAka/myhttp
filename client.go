@@ -53,10 +53,25 @@ func New(opts ...Option) *Client {
 
 	return &Client{
 		http: &http.Client{
-			Transport: transport,
-			Timeout:   cfg.timeout,
+			Transport:     transport,
+			Timeout:       cfg.timeout,
+			Jar:           cfg.jar,
+			CheckRedirect: cfg.checkRedirect,
 		},
 	}
+}
+
+// HTTPClient mengembalikan salinan http.Client internal. Transport, Jar, dan
+// CheckRedirect ikut terbawa; mengubah salinan tidak memengaruhi Client asli.
+// Transport tetap dipakai bersama, jadi koneksi idle tetap satu pool.
+// Accessor ini dipakai modul browser untuk handshake WebSocket lewat transport
+// yang sama (DoH, proxy, TLS, cookie jar, dan kebijakan redirect).
+func (c *Client) HTTPClient() *http.Client {
+	if c == nil || c.http == nil {
+		return nil
+	}
+	clone := *c.http
+	return &clone
 }
 
 // newBaseTransport — bikin base RoundTripper sesuai config.

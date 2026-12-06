@@ -1,6 +1,9 @@
 package myhttp
 
-import "time"
+import (
+	"net/http"
+	"time"
+)
 
 // options — struct internal untuk menyimpan config
 type options struct {
@@ -13,6 +16,8 @@ type options struct {
 	dnsURL         string // URL untuk custom DNS resolution
 	dnsFallback    bool   // Izinkan fallback ke resolver sistem kalau DoH gagal
 	retryPOST      bool   // Izinkan retry untuk method POST (default: false)
+	jar            http.CookieJar
+	checkRedirect  func(req *http.Request, via []*http.Request) error
 }
 
 // Option — tipe fungsi yang memodifikasi options
@@ -81,5 +86,23 @@ func WithDNSFallback(enable bool) Option {
 func WithRetryPOST(enable bool) Option {
 	return func(o *options) {
 		o.retryPOST = enable
+	}
+}
+
+// WithCookieJar — pakai cookie jar untuk menyimpan dan mengirim cookie.
+// Default nil: cookie tidak disimpan (perilaku sama seperti versi sebelumnya).
+func WithCookieJar(jar http.CookieJar) Option {
+	return func(o *options) {
+		o.jar = jar
+	}
+}
+
+// WithCheckRedirect — atur kebijakan redirect. Dipanggil sebelum mengikuti
+// redirect; mengembalikan error berarti redirect dibatalkan dan response
+// terakhir dikembalikan bersama error tersebut.
+// Default nil: pakai kebijakan bawaan net/http (maksimal 10 redirect).
+func WithCheckRedirect(fn func(req *http.Request, via []*http.Request) error) Option {
+	return func(o *options) {
+		o.checkRedirect = fn
 	}
 }
