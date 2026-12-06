@@ -8,3 +8,8 @@ require (
 	github.com/coder/websocket v1.8.15
 	golang.org/x/net v0.63.0
 )
+
+require (
+	github.com/andybalholm/cascadia v1.3.5 // indirect
+	golang.org/x/text v0.44.0 // indirect
+)
